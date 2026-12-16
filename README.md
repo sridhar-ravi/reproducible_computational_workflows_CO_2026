@@ -21,7 +21,9 @@ The examples use Python 3.13 and R 4.5.0. Adjust the module versions to match th
 2. [R Environment Isolation and Reproduction](#2-r-environment-isolation-and-reproduction)
    - [Option A: Custom R Library (`R_LIBS_USER`)](#option-a-custom-r-library-r_libs_user)
    - [Option B: Project-Level Environment with `renv`](#option-b-project-level-environment-with-renv)
-3. [Repository Structure](#3-repository-structure)
+3. [Containerized Workflows with Apptainer](#3-containerized-workflows-with-apptainer)
+   - [Create a Definition File (`fastani.def`)](#a-create-a-definition-file-fastanidef)
+   - [Build and Run the Container](#b-build-and-run-the-container)
 4. [Archiving and Citation](#4-archiving-and-citation)
 5. [Additional Resources](#5-additional-resources)
 
@@ -81,7 +83,6 @@ pip install --no-index -r requirements.txt
 - Use the same Python version and compatible package builds when reproducing an environment.
 - Packages containing compiled extensions may depend on the CPU architecture, operating system, compiler, CUDA version, and other system libraries.
 - The wheelhouse must contain compatible packages for the selected Python version and platform.
-- Build the environment on the compute node when using node-local temporary storage. Do not expect an environment created in one node's temporary directory to be available on another node.
 
 Documentation: [Digital Research Alliance of Canada – Python](https://docs.alliancecan.ca/wiki/Python/en)
 
@@ -194,21 +195,55 @@ The project `.Rprofile` activates `renv` when R starts in the project directory.
 
 ---
 
-## 3. Repository Structure
+## 3. Containerized Workflows with Apptainer
 
-When committing your project to Git, exclude compiled package libraries (`renv/library/` and custom `library/` folders) and track only configuration files and lockfiles:
+When your workflow requires specific OS-level libraries, system binaries, or complex toolchains, **Apptainer** (formerly Singularity) packages the entire software stack into a single portable `.sif` image file.
 
-```text
-.
-├── .Rprofile              # Automatically activates renv when R starts
-├── README.md              # Reproducible workflow documentation
-├── requirements.txt       # Frozen Python dependencies
-├── renv.lock              # Frozen R package versions and sources
-└── renv/
-    ├── .gitignore         # Excludes renv/library/ from version control
-    ├── activate.R         # Bootstraps renv on new systems
-    └── settings.json      # Project-specific renv configuration
+### A. Create a Definition File (`fastani.def`)
+
+Define the base OS and installation steps in a plain-text recipe file (`fastani.def`):
+
+```singularity
+Bootstrap: docker
+From: ubuntu:22.04
+Stage: build
+
+%post
+    apt-get update && apt-get -y upgrade
+    ln -fs /usr/share/zoneinfo/America/New_York /etc/localtime
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get -y install fastani
 ```
+
+### B. Build and Run the Container
+
+Build the Singularity Image Format (`.sif`) file from your definition recipe and verify the installation:
+
+```bash
+# Load Apptainer if required on your cluster
+module load apptainer
+
+# Build the container image
+apptainer build fastani.sif fastani.def
+
+# Launch an interactive shell inside the container and verify the tool
+apptainer shell fastani.sif
+Apptainer> fastANI -version
+```
+
+To run commands non-interactively inside a Slurm job script:
+
+```bash
+apptainer exec fastani.sif fastANI -version
+```
+
+**HPC considerations:**
+
+- Building containers from a `.def` file requires internet access. Some build may require `fakeroot` privileges or building on a local Linux machine before transferring the `.sif` image to the HPC cluster.
+- Commit the human-readable `.def` recipe file to Git, and archive large compiled `.sif` images on **Zenodo** (supports files up to 50 GB).
+- Use `--bind /path/to/data` (or `--bind /cvmfs` when needed) to expose host directories inside the container at runtime.
+
+Documentation: [Digital Research Alliance of Canada – Apptainer](https://docs.alliancecan.ca/wiki/Apptainer)
 
 ---
 
@@ -225,5 +260,6 @@ For journal submissions and long-term reproducibility:
 
 - [Digital Research Alliance of Canada – Python Documentation](https://docs.alliancecan.ca/wiki/Python/en)
 - [Digital Research Alliance of Canada – R Documentation](https://docs.alliancecan.ca/wiki/R)
-- [`renv` Package Documentation](https://rstudio.github.io/renv/)
+- [Digital Research Alliance of Canada – Apptainer Documentation](https://docs.alliancecan.ca/wiki/Apptainer)
+- [`renv` Official Documentation](https://rstudio.github.io/renv/)
 
